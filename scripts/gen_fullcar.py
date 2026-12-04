@@ -22,7 +22,11 @@ p.add_argument("--v", type=float, default=15.28)
 p.add_argument("--rail_t", type=float, default=2.0); p.add_argument("--bumper_t", type=float, default=2.0)
 p.add_argument("--p0_kPa", type=float, default=30.0); p.add_argument("--occ_kg", type=float, default=40.0)
 p.add_argument("--wheel_wall", type=int, default=0)
-p.add_argument("--dt_del", type=float, default=0.0)   # >0: delete shells whose own time step falls below this (ms), e.g. panels flattened on the wall
+p.add_argument("--dt_del", type=float, default=0.0)
+p.add_argument("--cont_dtmin", type=float, default=0.0)  # >0: front self-contact drops a node whose interface time step falls below this (ms)
+p.add_argument("--cont_stmax", type=float, default=0.0)  # >0: cap on the front self-contact stiffness (N/mm)
+p.add_argument("--panel_ismstr", type=int, default=0)    # shell strain formulation of bonnet, nose and fenders (1 = small strain)
+p.add_argument("--panels", type=int, default=1)          # 0: no bonnet, nose or fenders   # >0: delete shells whose own time step falls below this (ms), e.g. panels flattened on the wall
 p.add_argument("--tend", type=float, default=100.0); p.add_argument("--dt_cst", type=float, default=2.5e-4)
 a = p.parse_args()
 here = os.path.dirname(os.path.abspath(__file__))
@@ -97,10 +101,12 @@ bumper_back = sorted({int(i) for i in bum[1].ravel()})
 # ---------------- rails ----------------
 rails = {s: tube_x(X_BOX_FRONT - LB - 1.0, -860.0, ys, ZC, 80.0, 100.0, 10.0, 6) for s, ys in (("L", YC), ("R", -YC))}
 # ---------------- nose, bonnet, fenders (thin steel) ----------------
-grid(lambda u, v: (-30.0, -620 + 1240 * v, 550 + 230 * u), 11, 62, 7)                       # nose panel
-bon = grid(lambda u, v: (-30.0 - 830 * u, -620 + 1240 * v, 780 + 50 * u), 42, 62, 7)        # bonnet
-for ys in (625.0, -625.0):
-    grid(lambda u, v, ys=ys: (-30.0 - 830 * u, ys, 560 + (215 + 50 * u) * v), 42, 11, 7)   # fenders (free front edge)
+bon = None
+if a.panels:
+    grid(lambda u, v: (-30.0, -620 + 1240 * v, 550 + 230 * u), 11, 62, 7)                       # nose panel
+    bon = grid(lambda u, v: (-30.0 - 830 * u, -620 + 1240 * v, 780 + 50 * u), 42, 62, 7)        # bonnet
+    for ys in (625.0, -625.0):
+        grid(lambda u, v, ys=ys: (-30.0 - 830 * u, ys, 560 + (215 + 50 * u) * v), 42, 11, 7)   # fenders (free front edge)
 # ---------------- rigid cabin (visual body + mass carrier) ----------------
 CAB = 9
 grid(lambda u, v: (-860.0, -700 + 1400 * u, 200 + 700 * v), 28, 14, CAB)                   # firewall / dash panel
@@ -156,7 +162,7 @@ rmounts = {s: free_node(X_BOX_FRONT - LB - 0.5, ys, ZC) for s, ys in (("L", YC),
 nodes_of = lambda parts: sorted({n for pp in parts for q in shells.get(pp, []) for n in q})
 cab_nodes = set(nodes_of([CAB, 10, 11, 12])) | set(bag_fixed) | {aL, aR}
 for s in rails: cab_nodes |= set(rails[s][-1])                          # rail rear ends welded to the firewall
-cab_nodes |= {int(i) for i in bon[-1, :]}                                # bonnet hinge line
+if bon is not None: cab_nodes |= {int(i) for i in bon[-1, :]}           # bonnet hinge line
 f7 = set(nodes_of([7]))
 for n_, (x, y, z) in enumerate(coords, 1):
     if abs(x + 860) < 1e-6 and n_ in f7: cab_nodes.add(n_)   # fender rear edges
@@ -187,8 +193,8 @@ d.append("/MAT/PLAS_JOHNS/2\nMILD_STEEL\n" + f20(rho_st) + "\n" + f20(200000.0, 
 d.append("/MAT/ELAST/3\nRIGID_BODY_SKIN\n" + f20(1e-4) + "\n" + f20(1000.0, 0.3))
 d.append("/MAT/ELAST/4\nAIRBAG_FABRIC\n" + f20(8.0e-4) + "\n" + f20(380.0, 0.35))
 d.append("/MAT/ELAST/5\nOCCUPANT_SKIN\n" + f20(1.0e-3) + "\n" + f20(1000.0, 0.3))
-def prop(pid, title, t, nip=5, ish=24):
-    return (f"/PROP/SHELL/{pid}\n{title}\n" + i10(ish, 0, 0, 0, 0) + B10 + f20(0) + "\n" + f20(0, 0, 0, 0, 0) + "\n" + i10(nip) + B10 + f20(t, 0) + B10 + i10(1, 1, 0))
+def prop(pid, title, t, nip=5, ish=24, ismstr=0):
+    return (f"/PROP/SHELL/{pid}\n{title}\n" + i10(ish, ismstr, 0, 0, 0) + B10 + f20(0) + "\n" + f20(0, 0, 0, 0, 0) + "\n" + i10(nip) + B10 + f20(t, 0) + B10 + i10(1, 1, 0))
 pdef = {1: ("BOX_TUBE", 1, 5), 2: ("BOX_CORE", 1, 5), 5: ("BUMPER", 2, 5), 6: ("RAILS", 2, 5), 7: ("BONNET_FENDERS", 2, 3),
         CAB: ("CABIN_RIGID", 3, 1), 10: ("LEFT_DOORS_RIGID", 3, 1), 11: ("WINDSCREEN_RIGID", 3, 1), 12: ("WHEELS_RIGID", 3, 1),
         13: ("OCCUPANT", 5, 1), 14: ("AIRBAG", 4, 1)}
@@ -196,7 +202,7 @@ eid = 0; shell_ids = {}
 for pp in sorted(shells):
     if pp == 2 and not shells[2]: continue
     title, mid, nip = pdef[pp]
-    d.append(prop(pp, title, thick[pp], nip)); d.append(f"/PART/{pp}\n{title}\n" + i10(pp, mid, 0))
+    d.append(prop(pp, title, thick[pp], nip, ismstr=a.panel_ismstr if pp == 7 else 0)); d.append(f"/PART/{pp}\n{title}\n" + i10(pp, mid, 0))
     lines = []
     for q in shells[pp]:
         eid += 1; lines.append(i10(eid, *q)); shell_ids.setdefault(pp, []).append(eid)
@@ -224,13 +230,13 @@ d.append("/GRNOD/PART/18\nBAG_NODES\n" + i10(14)); d.append("/GRNOD/PART/19\nOCC
 d.append("/MONVOL/GAS/1\nCUSHION\n" + i10(16, 0) + "\n" + f20(0, 0, 0, 0, 0) + "\n" + f20(1.4, 0.01, 0, 295.0, p0 * 1e6 / (287.0 * 295.0) * 1e-6) + "\n" +
          f20(pext, p0, 0, 0, 0) + "\n" + i10(0))
 # contacts
-def type7(k, title, sec, mst, gap, fric, inacti=0):
+def type7(k, title, sec, mst, gap, fric, inacti=0, stmax=0.0, dtmin=0.0):
     d.append(f"/INTER/TYPE7/{k}\n{title}\n" + i10(sec, mst, 4, 0, 0) + B10 + i10(0, 0, 0, 0) + "\n" + f20(0, 0, 0) + B20 + i10(0) + "\n" +
-             f20(0, 0, 0, 0) + i10(0, 0) + "\n" + f20(1, fric, gap, 0, 0) + "\n" + "       000" + B20 + i10(inacti) + f20(0, 0, 0) + "\n" +
+             f20(0, stmax, 0, dtmin) + i10(0, 0) + "\n" + f20(1, fric, gap, 0, 0) + "\n" + "       000" + B20 + i10(inacti) + f20(0, 0, 0) + "\n" +
              i10(0, 0) + f20(0) + i10(0, 0, 0) + f20(0) + i10(0))
 front_parts = [pp for pp in (1, 2, 5, 6, 7) if shells.get(pp)]
 d.append("/GRNOD/PART/30\nFRONT_NODES\n" + i10(*front_parts)); d.append("/SURF/PART/31\nFRONT_SURF\n" + i10(*front_parts))
-type7(1, "FRONT_SELF", 30, 31, 0.5 * min(thick[pp] for pp in front_parts), 0.15, inacti=1)
+type7(1, "FRONT_SELF", 30, 31, 0.5 * min(thick[pp] for pp in front_parts), 0.15, inacti=1, stmax=a.cont_stmax, dtmin=a.cont_dtmin)
 type7(2, "OCC_ON_BAG", 19, 16, 2.0, 0.3); type7(3, "BAG_ON_OCC", 18, 17, 2.0, 0.3)
 d.append("/GRNOD/PART/32\nALL_PART_NODES\n" + i10(*sorted(shells)))
 # wall contact: every part except the rigid wheels unless --wheel_wall 1 (a rigid wheel on the wall gives a spike no real tyre would)
