@@ -9,7 +9,9 @@ import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 p = argparse.ArgumentParser(); p.add_argument("case_dir"); p.add_argument("--case", required=True); p.add_argument("--label", default="")
-p.add_argument("--view", default="iso", choices=["iso", "side", "top", "structure"]); p.add_argument("--still", action="store_true"); p.add_argument("--field", default="parts", choices=["parts", "eps", "vm", "disp"]); p.add_argument("--vmax", type=float); p.add_argument("--azim", type=float); p.add_argument("--elev", type=float); a = p.parse_args()
+p.add_argument("--view", default="iso", choices=["iso", "side", "top", "structure"]); p.add_argument("--still", action="store_true"); p.add_argument("--field", default="parts", choices=["parts", "eps", "vm", "disp"]); p.add_argument("--vmax", type=float); p.add_argument("--azim", type=float); p.add_argument("--elev", type=float)
+p.add_argument("--times", type=str, default="", help="comma-separated times (ms) for the stills, instead of start, middle and end")
+p.add_argument("--notitle", action="store_true"); p.add_argument("--nocbar", action="store_true"); p.add_argument("--out", default=""); a = p.parse_args()
 nodes, sh, sec, eids = {}, {}, None, {}
 for line in open(os.path.join(a.case_dir, f"{a.case}_0000.rad")):
     if line.startswith("/"): sec = line.strip(); continue
@@ -82,9 +84,14 @@ def draw(k):
     el, az = {"iso": (16, -60), "side": (3, 90), "top": (89, 90), "structure": (35, 60)}[a.view]; ax.view_init(a.elev if a.elev is not None else el, a.azim if a.azim is not None else az); ax.set_axis_off()
     ax.set_title(f"{a.label or a.case}   t = {t[k]:.0f} ms", fontsize=10)
 draw_cb = lambda: field and fig.colorbar(matplotlib.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.55, pad=0.0, label=cblabel)
-sfx = "" if a.field == "parts" else "_" + a.field; draw_cb()
+sfx = "" if a.field == "parts" else "_" + a.field
+if not a.nocbar: draw_cb()
 if not a.still:
   anim = FuncAnimation(fig, draw, frames=len(frames), blit=False)
   anim.save(os.path.join(a.case_dir, f"{a.case}_{a.view}{sfx}.gif"), writer=PillowWriter(fps=8))
-for k in (0, len(frames) // 2, len(frames) - 1):
-    draw(k); fig.savefig(os.path.join(a.case_dir, f"{a.case}_{a.view}{sfx}_t{t[k]:03.0f}ms.png"))
+ks = [int(np.argmin(abs(np.asarray(t) - float(x)))) for x in a.times.split(",")] if a.times else (0, len(frames) // 2, len(frames) - 1)
+odir = a.out or a.case_dir
+for k in ks:
+    draw(k)
+    if a.notitle: ax.set_title("")
+    fig.savefig(os.path.join(odir, f"{a.case}_{a.view}{sfx}_t{t[k]:03.0f}ms.png"), bbox_inches="tight", pad_inches=0.02)
