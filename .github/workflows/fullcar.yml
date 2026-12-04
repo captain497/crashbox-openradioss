@@ -52,7 +52,7 @@ jobs:
       - name: Generate, run, post-process
         run: |
           C=${{ matrix.case }}
-          mkdir -p work && eval python3 scripts/gen_fullcar.py --name $C --out work ${{ matrix.args }}
+          mkdir -p work && python3 scripts/gen_fullcar.py --name $C --out work ${{ matrix.args }}
           export OPENRADIOSS_PATH=$HOME/OpenRadioss
           export RAD_CFG_PATH=$OPENRADIOSS_PATH/hm_cfg_files
           export RAD_H3D_PATH=$OPENRADIOSS_PATH/extlib/h3d/lib/linux64
