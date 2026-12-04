@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   plan:
@@ -41,13 +42,16 @@ jobs:
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install solver (solver-bin branch)
+      - uses: actions/download-artifact@v4
+        with:
+          name: openradioss-linux64-gf
+          run-id: "45568072723"
+          github-token: ${{ github.token }}
+      - name: Install solver (build run 45568072723, as used by campaign.yml)
         run: |
-          git fetch -q --depth 1 origin solver-bin
-          git show FETCH_HEAD:openradioss_linux64_gf.tgz > openradioss_linux64_gf.tgz
-          git show FETCH_HEAD:openradioss_linux64_gf.tgz.sha256 > openradioss_linux64_gf.tgz.sha256
           sha256sum -c openradioss_linux64_gf.tgz.sha256
           tar -xzf openradioss_linux64_gf.tgz -C $HOME
+          cat $HOME/OpenRadioss/BUILD_INFO.txt || true
           pip install -q numpy matplotlib pillow
       - name: Generate, run, post-process
         run: |
