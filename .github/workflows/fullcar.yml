@@ -73,13 +73,19 @@ jobs:
           tail -6 engine.log
           python3 ../scripts/post_fullcar.py . --case $C || echo "postprocess failed"
       - name: Render
-        if: matrix.render == '1'
-        timeout-minutes: 60
+        if: matrix.render != '0'
+        timeout-minutes: 150
         run: |
           C=${{ matrix.case }}
           python3 scripts/render_fullcar.py work --case $C --view side || echo "side render failed"
           python3 scripts/render_fullcar.py work --case $C --view structure --field eps --vmax 0.3 || echo "eps render failed"
           python3 scripts/render_fullcar.py work --case $C --view iso --still || echo "iso still failed"
+          if [ "${{ matrix.render }}" = "2" ]; then
+            python3 scripts/extract_fields.py work --case $C || echo "field extraction failed"
+            python3 scripts/render_fullcar.py work --case $C --view structure --field vm --vmax 400 || echo "vm render failed"
+            python3 scripts/render_fullcar.py work --case $C --view structure --field disp || echo "disp render failed"
+            python3 scripts/render_fullcar.py work --case $C --view iso --field vm --vmax 400 || echo "iso vm render failed"
+          fi
       - name: Commit results
         if: always()
         run: |

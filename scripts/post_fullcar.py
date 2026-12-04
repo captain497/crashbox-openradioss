@@ -19,7 +19,7 @@ crush = cab[:, 0]; rel = occ[:, 0] - cab[:, 0]; pg = (mv[:, 2] - 0.101325) * 100
 v0 = info["v"]; stop = (cab[:, 3] <= 0)
 i_stop = int(np.argmax(stop)) if stop.any() else len(t) - 1
 n3 = max(1, int(round(3.0 / np.median(np.diff(t)))))
-clip3 = lambda x: float(max(x[i:i + n3].min() for i in range(len(x) - n3)))
+clip3 = lambda x: float(max(x[i:i + n3].min() for i in range(len(x) - n3))) if len(x) > n3 else float('nan')
 out = open(os.path.join(a.dir, f"{a.case}_0001.out")).read()
 err = [float(e) for e in re.findall(r"^\s+\d+\s+[\d.]+\s+\S+\s+\S+\s+\d+\s+(-?[\d.]+)%", out, re.M)]
 m = dict(case=a.case, crash_box=info["box_args"], car_kg=info["car_kg"], v0_m_s=v0, stopped=bool(stop.any()), t_stop_ms=float(t[i_stop]),

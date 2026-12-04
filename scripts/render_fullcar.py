@@ -9,7 +9,7 @@ import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 p = argparse.ArgumentParser(); p.add_argument("case_dir"); p.add_argument("--case", required=True); p.add_argument("--label", default="")
-p.add_argument("--view", default="iso", choices=["iso", "side", "top", "structure"]); p.add_argument("--still", action="store_true"); p.add_argument("--field", default="parts", choices=["parts", "eps", "vm"]); p.add_argument("--vmax", type=float); p.add_argument("--azim", type=float); p.add_argument("--elev", type=float); a = p.parse_args()
+p.add_argument("--view", default="iso", choices=["iso", "side", "top", "structure"]); p.add_argument("--still", action="store_true"); p.add_argument("--field", default="parts", choices=["parts", "eps", "vm", "disp"]); p.add_argument("--vmax", type=float); p.add_argument("--azim", type=float); p.add_argument("--elev", type=float); a = p.parse_args()
 nodes, sh, sec, eids = {}, {}, None, {}
 for line in open(os.path.join(a.case_dir, f"{a.case}_0000.rad")):
     if line.startswith("/"): sec = line.strip(); continue
@@ -21,7 +21,26 @@ N = len(nodes); X0 = np.array([nodes[k] for k in range(1, N + 1)])
 t, blocks = th.time_series(os.path.join(a.case_dir, f"{a.case}T01a"))
 frames = [np.asarray(b[-1]).reshape(-1, 3) for b in blocks]
 DEF = [1, 2, 5, 6, 7]; field = {}
-if a.field != "parts":
+npz = os.path.join(a.case_dir, f"{a.case}_fields.npz")
+if a.field == "disp":
+    # total deformation as in a crash test: displacement of each node relative to the cabin, element mean
+    info = json.load(open(os.path.join(a.case_dir, f"{a.case}_info.json"))); cm = int(info["cab_main"]) - 1
+    for pp in DEF:
+        if pp in sh:
+            q = np.array(sh[pp]) - 1
+            field[pp] = np.array([np.linalg.norm(fr[q] - fr[cm], axis=2).mean(axis=1) for fr in frames])
+    vmax = a.vmax or max(float(v.max()) for v in field.values())
+    cmap = plt.get_cmap("jet"); norm = matplotlib.colors.Normalize(0, vmax)
+    cblabel = "Displacement relative to the cabin (mm)"
+elif a.field != "parts" and not os.path.exists(os.path.join(a.case_dir, f"{a.case}T01b")) and os.path.exists(npz):
+    Z = np.load(npz); pos = {int(e): i for i, e in enumerate(Z["eid"])}
+    vals = Z["eps" if a.field == "eps" else "vm"].astype(float); nf = min(len(frames), len(vals)); frames, vals, t = frames[:nf], vals[:nf], t[:nf]
+    for pp in DEF:
+        if pp in eids: field[pp] = vals[:, [pos[e] for e in eids[pp]]]
+    vmax = a.vmax or (0.3 if a.field == "eps" else 400.0)
+    cmap = plt.get_cmap("jet"); norm = matplotlib.colors.Normalize(0, vmax)
+    cblabel = "Effective plastic strain (max over thickness)" if a.field == "eps" else "Membrane von Mises stress (MPa)"
+elif a.field != "parts":
     # element results written by the solver (/BTH/SHEL, PLAS + STRESS): F1 F2 F12 Q1 Q2 M1 M2 M12 EMIN EMAX, elements in id order
     tb, bb = th.time_series(os.path.join(a.case_dir, f"{a.case}T01b"))
     # the output order is the solver's internal order: read the element ids from the file header (group record: id, 3, 0, n, nvar, title)
