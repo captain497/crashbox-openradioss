@@ -22,6 +22,7 @@ p.add_argument("--v", type=float, default=15.28)
 p.add_argument("--rail_t", type=float, default=2.0); p.add_argument("--bumper_t", type=float, default=2.0)
 p.add_argument("--p0_kPa", type=float, default=30.0); p.add_argument("--occ_kg", type=float, default=40.0)
 p.add_argument("--wheel_wall", type=int, default=0)
+p.add_argument("--dt_del", type=float, default=0.0)   # >0: delete shells whose own time step falls below this (ms), e.g. panels flattened on the wall
 p.add_argument("--tend", type=float, default=100.0); p.add_argument("--dt_cst", type=float, default=2.5e-4)
 a = p.parse_args()
 here = os.path.dirname(os.path.abspath(__file__))
@@ -253,7 +254,8 @@ d.append("/END")
 os.makedirs(a.out, exist_ok=True)
 open(os.path.join(a.out, f"{a.name}_0000.rad"), "w").write("\n".join(d) + "\n")
 open(os.path.join(a.out, f"{a.name}_0001.rad"), "w").write(
-    f"/RUN/{a.name}/1\n{a.tend}\n/VERS/2024\n/TFILE/4\n0.02\n/ATFILE/4\n{a.tend / 50:.3f}\n/BTFILE/4\n{a.tend / 50:.3f}\n/PRINT/-5000\n/DT/NODA/CST/0\n0.9 {a.dt_cst}\n/RFILE/0\n10000000\n")
+    f"/RUN/{a.name}/1\n{a.tend}\n/VERS/2024\n/TFILE/4\n0.02\n/ATFILE/4\n{a.tend / 50:.3f}\n/BTFILE/4\n{a.tend / 50:.3f}\n/PRINT/-5000\n/DT/NODA/CST/0\n0.9 {a.dt_cst}\n"
+    + (f"/DT/SHELL/DEL\n0.9 {a.dt_del}\n" if a.dt_del > 0 else "") + "/RFILE/0\n10000000\n")
 json.dump(info, open(os.path.join(a.out, f"{a.name}_info.json"), "w"), indent=1, default=float)
 print(json.dumps(dict(nodes=len(coords), shells={k: len(v) for k, v in shells.items()}, cab_mass_kg=cab_mass / 1000,
                       part_mass_kg={k: round(v / 1000, 3) for k, v in pmass.items()})))
