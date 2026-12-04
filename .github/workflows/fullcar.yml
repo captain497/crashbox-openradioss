@@ -24,7 +24,7 @@ jobs:
           import csv, json
           inc = []
           for r in csv.DictReader(open("doe/fullcar_queue.csv")):
-              args = f"--box_args \"{r['box_args']}\""
+              args = f"--box_args=\"{r['box_args']}\""
               for k, v in r.items():
                   if k not in ("case", "box_args", "render") and v not in (None, ""): args += f" --{k} {v}"
               inc.append({"case": r["case"], "args": args, "render": r.get("render", "1") or "1"})
