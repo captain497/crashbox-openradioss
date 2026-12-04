@@ -1,0 +1,95 @@
+name: Full car runs
+
+# Bumper beam -> two FE crash boxes -> front rails -> rigid cabin, into a rigid wall (scripts/gen_fullcar.py).
+# Runs every row of doe/fullcar_queue.csv when that file is pushed to a claude/fullcar* branch.
+on:
+  push:
+    branches: ["claude/fullcar*"]
+    paths: ["doe/fullcar_queue.csv"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          python3 - <<'PY' >> $GITHUB_OUTPUT
+          import csv, json
+          inc = []
+          for r in csv.DictReader(open("doe/fullcar_queue.csv")):
+              args = f"--box_args \"{r['box_args']}\""
+              for k, v in r.items():
+                  if k not in ("case", "box_args", "render") and v not in (None, ""): args += f" --{k} {v}"
+              inc.append({"case": r["case"], "args": args, "render": r.get("render", "1") or "1"})
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  run:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install solver (solver-bin branch)
+        run: |
+          git fetch -q --depth 1 origin solver-bin
+          git show FETCH_HEAD:openradioss_linux64_gf.tgz > openradioss_linux64_gf.tgz
+          git show FETCH_HEAD:openradioss_linux64_gf.tgz.sha256 > openradioss_linux64_gf.tgz.sha256
+          sha256sum -c openradioss_linux64_gf.tgz.sha256
+          tar -xzf openradioss_linux64_gf.tgz -C $HOME
+          pip install -q numpy matplotlib pillow
+      - name: Generate, run, post-process
+        run: |
+          C=${{ matrix.case }}
+          mkdir -p work && eval python3 scripts/gen_fullcar.py --name $C --out work ${{ matrix.args }}
+          export OPENRADIOSS_PATH=$HOME/OpenRadioss
+          export RAD_CFG_PATH=$OPENRADIOSS_PATH/hm_cfg_files
+          export RAD_H3D_PATH=$OPENRADIOSS_PATH/extlib/h3d/lib/linux64
+          export LD_LIBRARY_PATH=$OPENRADIOSS_PATH/exec:$RAD_H3D_PATH:$LD_LIBRARY_PATH
+          export OMP_STACKSIZE=400m OMP_NUM_THREADS=$(nproc)
+          ulimit -s unlimited
+          cd work
+          $OPENRADIOSS_PATH/exec/starter_linux64_gf -i ${C}_0000.rad -np 1 > starter.log 2>&1 || true
+          grep -E "ERROR\(S\)|WARNING\(S\)" ${C}_0000.out | head -4 || true
+          grep -B2 -A12 "ERROR ID" ${C}_0000.out | head -60 || true
+          S=$(date +%s)
+          timeout 330m $OPENRADIOSS_PATH/exec/engine_linux64_gf -i ${C}_0001.rad -nt $OMP_NUM_THREADS > engine.log 2>&1 || true
+          echo "engine_wall_s=$(( $(date +%s) - S )) nproc=$(nproc)" | tee runtime.txt
+          tail -6 engine.log
+          python3 ../scripts/post_fullcar.py . --case $C || echo "postprocess failed"
+      - name: Render
+        if: matrix.render == '1'
+        timeout-minutes: 60
+        run: |
+          C=${{ matrix.case }}
+          python3 scripts/render_fullcar.py work --case $C --view side || echo "side render failed"
+          python3 scripts/render_fullcar.py work --case $C --view structure --field eps --vmax 0.3 || echo "eps render failed"
+          python3 scripts/render_fullcar.py work --case $C --view iso --still || echo "iso still failed"
+      - name: Commit results
+        if: always()
+        run: |
+          C=${{ matrix.case }}
+          cd work && rm -f *.rst ${C}A0* ${C}T01b && ls -la && cd ..
+          find work -size +95M -print -delete
+          mkdir -p /tmp/res && cp -r work /tmp/res/$C
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin results && git checkout -q -B results origin/results
+            rm -rf fullcar/$C && mkdir -p fullcar/$C && cp -r /tmp/res/$C/. fullcar/$C/
+            echo "run ${{ github.run_id }} sha ${{ github.sha }} args ${{ matrix.args }}" > fullcar/$C/RUN_INFO.txt
+            git add -f fullcar/$C && git commit -qm "Full car result $C" || break
+            git push -q origin results && break
+            sleep $((RANDOM % 20 + 5))
+          done

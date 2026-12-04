@@ -21,6 +21,7 @@ p.add_argument("--car_kg", type=float, default=1114.0)      # 130 kJ at 55 km/h
 p.add_argument("--v", type=float, default=15.28)
 p.add_argument("--rail_t", type=float, default=2.0); p.add_argument("--bumper_t", type=float, default=2.0)
 p.add_argument("--p0_kPa", type=float, default=30.0); p.add_argument("--occ_kg", type=float, default=40.0)
+p.add_argument("--wheel_wall", type=int, default=0)
 p.add_argument("--tend", type=float, default=100.0); p.add_argument("--dt_cst", type=float, default=2.5e-4)
 a = p.parse_args()
 here = os.path.dirname(os.path.abspath(__file__))
@@ -231,7 +232,10 @@ d.append("/GRNOD/PART/30\nFRONT_NODES\n" + i10(*front_parts)); d.append("/SURF/P
 type7(1, "FRONT_SELF", 30, 31, 0.5 * min(thick[pp] for pp in front_parts), 0.15, inacti=1)
 type7(2, "OCC_ON_BAG", 19, 16, 2.0, 0.3); type7(3, "BAG_ON_OCC", 18, 17, 2.0, 0.3)
 d.append("/GRNOD/PART/32\nALL_PART_NODES\n" + i10(*sorted(shells)))
-d.append("/RWALL/PLANE/1\nWALL\n" + i10(0, 0, 32, 0) + "\n" + f20(0, 0.2, 0) + "\n" + f20(2.0, 0.0, 0.0) + "\n" + f20(1.0, 0.0, 0.0))
+# wall contact: every part except the rigid wheels unless --wheel_wall 1 (a rigid wheel on the wall gives a spike no real tyre would)
+wall_parts = [pp for pp in sorted(shells) if a.wheel_wall or pp != 12]
+d.append("/GRNOD/PART/34\nWALL_CONTACT_NODES\n" + "\n".join(i10(*wall_parts[k:k + 10]) for k in range(0, len(wall_parts), 10)))
+d.append("/RWALL/PLANE/1\nWALL\n" + i10(0, 0, 34, 0) + "\n" + f20(0, 0.2, 0) + "\n" + f20(2.0, 0.0, 0.0) + "\n" + f20(1.0, 0.0, 0.0))
 # initial speed for every node
 d.append("/GRNOD/NODE/33\nFREE_NODES\n" + idl([occM, bL, bR, aL, aR, cabM, *mounts.values(), *rmounts.values()]))
 d.append("/INIVEL/TRA/1\nSPEED_PARTS\n" + f20(a.v, 0, 0) + i10(32, 0)); d.append("/INIVEL/TRA/2\nSPEED_NODES\n" + f20(a.v, 0, 0) + i10(33, 0))

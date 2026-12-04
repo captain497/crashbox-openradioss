@@ -28,6 +28,15 @@ m = dict(case=a.case, crash_box=info["box_args"], car_kg=info["car_kg"], v0_m_s=
          occupant_max_forward_travel_in_car_mm=float(rel.max()), peak_belt_force_kN=float(2 * belt1.max() / 1000.0),
          peak_bag_pressure_kPa=float(pg.max()), min_bag_volume_L=float(vol.min()), energy_error_max_abs_pct=max(abs(e) for e in err) if err else None,
          normal_termination="NORMAL TERMINATION" in out)
+# part internal energies (TH PART block: 9 values per part, IE first), parts in deck order 1 2 5 6 7 where present
+pids = [pp for pp in (1, 2, 5, 6, 7) if str(pp) in info["n_shells"] or pp in info["n_shells"]]
+P = np.array([s[1] for s in b]).reshape(len(b), -1, 9)
+if P.shape[1] == len(pids):
+    IE = {pp: P[:, k, 0] / 1e6 for k, pp in enumerate(pids)}   # mJ -> kJ
+    m["IE_end_kJ"] = {str(pp): float(v[-1]) for pp, v in IE.items()}
+    np.savetxt(os.path.join(a.dir, f"{a.case}_part_energy.csv"), np.column_stack([t] + [IE[pp] for pp in pids]), delimiter=",",
+               header="time_ms," + ",".join(f"IE_part{pp}_kJ" for pp in pids), comments="", fmt="%.6g")
+m["added_mass_note"] = re.findall(r"ADDED MASS[^\n]*", out)[-1:] if "ADDED MASS" in out else []
 json.dump(m, open(os.path.join(a.dir, f"{a.case}_metrics.json"), "w"), indent=1)
 np.savetxt(os.path.join(a.dir, f"{a.case}_history.csv"), np.column_stack([t, car_g, cab[:, 3], crush, Fw, occ_g, rel, 2 * belt1 / 1000.0, pg, vol]), delimiter=",",
            header="time_ms,car_decel_CFC60_g,car_speed_m_s,car_crush_mm,wall_force_CFC600_kN,occupant_decel_CFC180_g,occupant_travel_in_car_mm,belt_force_kN,bag_pressure_kPa,bag_volume_L",
